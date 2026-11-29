@@ -869,6 +869,12 @@
                            (a-dict (pairs) (map cdr pairs)))
                          (eopl:error 'values "Espera un diccionario")))
 
+        (solve-prim ()
+                    (if (and (= (length args) 1) (sat-formula? (car args)))
+                        (solve-sat (car args))
+                        (eopl:error 'solve "Espera exactamente una instancia SAT")))
+        
+
         (else
          (eopl:error 'apply-fun-primitive "Primitiva no definida: ~s" prim))
         ))))
@@ -940,6 +946,49 @@
                  (a-sat-formula n clauses))))))
 
 
+
+;Un literal es verdadero segun la asignacion (lista de booleanos, posicion 1 = variable 1)
+(define literal-true?
+  (lambda (lit assignment)
+    (let ((value (list-ref assignment (- (abs lit) 1))))
+      (if (> lit 0) value (not value)))))
+
+;Una clausula es verdadera si al menos uno de sus literales es verdadero
+(define clause-true?
+  (lambda (clause assignment)
+    (cond
+      ((null? clause) #f)
+      ((literal-true? (car clause) assignment) #t)
+      (else (clause-true? (cdr clause) assignment)))))
+
+;La formula es verdadera si todas sus clausulas son verdaderas
+(define formula-true?
+  (lambda (clauses assignment)
+    (cond
+      ((null? clauses) #t)
+      ((clause-true? (car clauses) assignment)
+       (formula-true? (cdr clauses) assignment))
+      (else #f))))
+
+;Busqueda exhaustiva: va asignando las variables de 1 a n probando primero True y luego False.
+;Cuando ya tiene las n variables, revisa la formula completa.
+;Devuelve la primera asignacion que funciona, o #f si es que ninguna sirve.
+(define find-assignment
+  (lambda (n clauses assigned)
+    (if (= (length assigned) n)
+        (if (formula-true? clauses assigned) assigned #f)
+        (or (find-assignment n clauses (append assigned (list #t)))
+            (find-assignment n clauses (append assigned (list #f)))))))
+
+;Resultado: (satisfactible (asignacion)) o (insatisfactible ())
+(define solve-sat
+  (lambda (formula)
+    (cases sat-formula formula
+      (a-sat-formula (n clauses)
+                     (let ((result (find-assignment n clauses '())))
+                       (if result
+                           (list 'satisfactible result)
+                           (list 'insatisfactible '())))))))
 ;******************************************************************************************
 ;Pruebas
 
