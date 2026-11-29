@@ -215,16 +215,16 @@
 
 ;Ambiente extendido recursivo
 (define extend-env-rec
-  (lambda (proc-names idss bodies old-env)
+  (lambda (proc-names param-types-list idss bodies old-env)
     (let ((len (length proc-names)))
       (let ((vec (make-vector len))
             (types (map (lambda (x) (void-type)) proc-names))
             (consts (map (lambda (x) #t) proc-names)))
         (let ((env (extended-env-record proc-names types consts vec old-env)))
           (for-each
-           (lambda (pos ids body)
-             (vector-set! vec pos (closure ids body env)))
-           (iota len) idss bodies)
+           (lambda (pos param-types ids body)
+             (vector-set! vec pos (closure param-types ids body env)))
+           (iota len) param-types-list idss bodies)
           env)))))
 
 
@@ -469,7 +469,7 @@
                        (eopl:error 'eval-decl "Tipo incompatible en la declaracion const de ~s: se esperaba ~s y se recibio ~s"
                                    id (type->symbol type) (value->type-symbol val)))))
       (proc-exp (id types ids body)
-                (extend-env-rec (list id) (list ids) (list body) env))
+          (extend-env-rec (list id) (list types) (list ids) (list body) env))
       (else
        (eopl:error 'eval-decl "Declaracion no valida: ~s" decl)))))
 
@@ -884,6 +884,7 @@
 ;Procedimientos
 (define-datatype procval procval?
   (closure
+   (param-types (list-of type-exp?))
    (ids (list-of symbol?))
    (body expression?)
    (env environment?)))
@@ -892,12 +893,24 @@
 (define apply-procedure
   (lambda (proc args)
     (cases procval proc
-      (closure (ids body env)
-               (let ((types (map (lambda (x) (void-type)) ids))
-                     (consts (map (lambda (x) #f) ids)))
-               (eval-expression body (extend-env ids types consts args env)))))))
-
-
+      (closure (param-types ids body env)
+               (if (not (= (length ids) (length args)))
+                   (eopl:error 'apply-procedure
+                               "Aridad incorrecta: se esperaban ~s argumentos, se recibieron ~s"
+                               (length ids) (length args))
+                   (let ((coerced (map coerce-value param-types args)))
+                     (for-each
+                      (lambda (t v id)
+                        (if (not (validate-type t v))
+                            (eopl:error 'apply-procedure
+                                        "Tipo incompatible en el parametro ~s: se esperaba ~s y se recibio ~s"
+                                        id (type->symbol t) (value->type-symbol v))
+                            'ok))
+                      param-types coerced ids)
+                     (eval-expression body
+                                      (extend-env ids param-types
+                                                  (map (lambda (x) #f) ids)
+                                                  coerced env))))))))
 ;******************************************************************************************
 ;Módulo SAT 
 
