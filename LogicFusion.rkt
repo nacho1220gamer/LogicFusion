@@ -316,6 +316,7 @@
       (text-exp (txt) (substring txt 1 (- (string-length txt) 1)))
       (true-exp () #t)
       (false-exp () #f)
+      (sat-exp (inst) (build-sat-formula inst))
      (primfun-exp (prim args)
                    (apply-fun-primitive prim args env))
       (var-exp (id v-prim)
@@ -492,7 +493,7 @@
       (string-type () (string? val))
       (bool-type ()   (boolean? val))
       (void-type ()   #t)
-      (sat-type ()    #t)
+      (sat-type ()    (sat-formula? val))
       (list-type (t)
                  (and (list? val)
                       (all-elements-valid? (lambda (elem) (validate-type t elem)) val)))
@@ -565,6 +566,7 @@
       ((list? val) 'list)
       ((vector? val) 'vector)
       ((dictionary? val) 'dict)
+      ((sat-formula? val) 'sat)
       (else 'otro))))
 
 ;Cadenas y salida
@@ -575,6 +577,7 @@
       ((eq? val #f) "False")
       ((string? val) val)
       ((number? val) (number->string val))
+      ((symbol? val) (symbol->string val))
       ((list? val)
        (string-append "("
                       (let loop ((l val))
@@ -868,6 +871,12 @@
                            (a-dict (pairs) (map cdr pairs)))
                          (eopl:error 'values "Espera un diccionario")))
 
+        (solve-prim ()
+                    (if (and (= (length args) 1) (sat-formula? (car args)))
+                        (solve-sat (car args))
+                        (eopl:error 'solve "Espera exactamente una instancia SAT")))
+        
+
         (else
          (eopl:error 'apply-fun-primitive "Primitiva no definida: ~s" prim))
         ))))
@@ -888,6 +897,100 @@
                      (consts (map (lambda (x) #f) ids)))
                (eval-expression body (extend-env ids types consts args env)))))))
 
+
+;******************************************************************************************
+;Módulo SAT 
+
+;Representación interna de una instancia SAT:
+; num-vars: cantidad de variables booleanas
+; clauses: lista de cláusulas, cada una es una lista de enteros donde positivo = variable y negativo = lo contraio
+
+(define-datatype sat-formula sat-formula?
+  (a-sat-formula
+   (num-vars integer?)
+   (clauses (list-of (list-of integer?)))))
+
+;Convierte un literal del arbol sintactico a un entero
+(define literal->int
+  (lambda (lit)
+    (cases sat-literal lit
+      (sat-or (n) n))))
+
+;Convierte una clausula del arbol sintactico a una lista de enteros
+(define clause->list
+  (lambda (clause)
+    (cases sat-closure clause
+      (sat-and (lit1 lits) (map literal->int (cons lit1 lits))))))
+
+;Revisa las condiciones del enunciado
+(define validate-sat
+  (lambda (n clauses)
+    (if (and (number? n) (exact? n) (integer? n) (> n 0))
+        'ok
+        (eopl:error 'sat "El numero de variables debe ser un entero positivo: ~s" n))
+    (for-each
+     (lambda (clause)
+       (for-each
+        (lambda (lit)
+          (if (and (exact? lit) (integer? lit) (not (= lit 0)) (<= (abs lit) n))
+              'ok
+              (eopl:error 'sat "Literal invalido ~s: las variables van de 1 a ~s" lit n)))
+        clause))
+     clauses)))
+
+;Construye la estructura interna a partir de la instancia leida por el parser
+(define build-sat-formula
+  (lambda (inst)
+    (cases sat-instance inst
+      (sat-fnc (n cl1 cls)
+               (let ((clauses (map clause->list (cons cl1 cls))))
+                 (validate-sat n clauses)
+                 (a-sat-formula n clauses))))))
+
+
+
+;Un literal es verdadero segun la asignacion (lista de booleanos, posicion 1 = variable 1)
+(define literal-true?
+  (lambda (lit assignment)
+    (let ((value (list-ref assignment (- (abs lit) 1))))
+      (if (> lit 0) value (not value)))))
+
+;Una clausula es verdadera si al menos uno de sus literales es verdadero
+(define clause-true?
+  (lambda (clause assignment)
+    (cond
+      ((null? clause) #f)
+      ((literal-true? (car clause) assignment) #t)
+      (else (clause-true? (cdr clause) assignment)))))
+
+;La formula es verdadera si todas sus clausulas son verdaderas
+(define formula-true?
+  (lambda (clauses assignment)
+    (cond
+      ((null? clauses) #t)
+      ((clause-true? (car clauses) assignment)
+       (formula-true? (cdr clauses) assignment))
+      (else #f))))
+
+;Busqueda exhaustiva: va asignando las variables de 1 a n probando primero True y luego False.
+;Cuando ya tiene las n variables, revisa la formula completa.
+;Devuelve la primera asignacion que funciona, o #f si es que ninguna sirve.
+(define find-assignment
+  (lambda (n clauses assigned)
+    (if (= (length assigned) n)
+        (if (formula-true? clauses assigned) assigned #f)
+        (or (find-assignment n clauses (append assigned (list #t)))
+            (find-assignment n clauses (append assigned (list #f)))))))
+
+;Resultado: (satisfactible (asignacion)) o (insatisfactible ())
+(define solve-sat
+  (lambda (formula)
+    (cases sat-formula formula
+      (a-sat-formula (n clauses)
+                     (let ((result (find-assignment n clauses '())))
+                       (if result
+                           (list 'satisfactible result)
+                           (list 'insatisfactible '())))))))
 ;******************************************************************************************
 ;Pruebas
 
@@ -1167,6 +1270,104 @@
  (scan&parse
   "GLOBALS {
      list<int> malos = '(1, \"dos\", 3);
+   }
+   PROGRAM {
+     proc main() {
+       return 1
+     }
+   }"))
+|#
+
+;Prueba 17: instancia satisfactible del enunciado
+;Imprime: Resultado: (satisfactible (False True True True))
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 4 (
+       (1 or -2 or 3 or 4) and
+       (-2 or 3) and
+       (-1 or -2 or -3) and
+       (3 or 4) and
+       (2)
+     );
+   }
+   PROGRAM {
+     proc main() {
+       return print(\"Resultado: \", solve(x))
+     }
+   }"))
+
+;Prueba 18: instancia insatisfactible del enunciado
+;Imprime: Resultado: (insatisfactible ())
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 2 (
+       (1 or 2) and
+       (-1) and
+       (-2)
+     );
+   }
+   PROGRAM {
+     proc main() {
+       return print(\"Resultado: \", solve(x))
+     }
+   }"))
+
+;Prueba 19: 3-SAT satisfactible
+;Imprime: Resultado: (satisfactible (True True True))
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 3 (
+       (1 or 2 or 3) and
+       (-1 or -2 or 3) and
+       (-3 or 2 or 1)
+     );
+   }
+   PROGRAM {
+     proc main() {
+       return print(\"Resultado: \", solve(x))
+     }
+   }"))
+
+;Prueba 20 Error esperado: solve recibe algo que no es una instancia SAT
+;Retorna Error: "Espera exactamente una instancia SAT"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int n = 5;
+   }
+   PROGRAM {
+     proc main() {
+       return solve(n)
+     }
+   }"))
+|#
+
+;Prueba 21 Error esperado: un literal usa una variable fuera del rango declarado
+;Retorna Error: "Literal invalido 3: las variables van de 1 a 2"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 2 ((1 or 3));
+   }
+   PROGRAM {
+     proc main() {
+       return 1
+     }
+   }"))
+|#
+
+;Prueba 22 Error esperado: guardar una instancia SAT en una variable int
+;Retorna Error: "Tipo incompatible en la declaracion de n: se esperaba int y se recibio sat"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int n = FNC 1 ((1));
    }
    PROGRAM {
      proc main() {
