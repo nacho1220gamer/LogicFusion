@@ -493,7 +493,7 @@
       (string-type () (string? val))
       (bool-type ()   (boolean? val))
       (void-type ()   #t)
-      (sat-type ()    #t)
+      (sat-type ()    (sat-formula? val))
       (list-type (t)
                  (and (list? val)
                       (all-elements-valid? (lambda (elem) (validate-type t elem)) val)))
@@ -566,6 +566,7 @@
       ((list? val) 'list)
       ((vector? val) 'vector)
       ((dictionary? val) 'dict)
+      ((sat-formula? val) 'sat)
       (else 'otro))))
 
 ;Cadenas y salida
@@ -576,6 +577,7 @@
       ((eq? val #f) "False")
       ((string? val) val)
       ((number? val) (number->string val))
+      ((symbol? val) (symbol->string val))
       ((list? val)
        (string-append "("
                       (let loop ((l val))
