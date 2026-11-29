@@ -215,16 +215,16 @@
 
 ;Ambiente extendido recursivo
 (define extend-env-rec
-  (lambda (proc-names idss bodies old-env)
+  (lambda (proc-names param-types-list idss bodies old-env)
     (let ((len (length proc-names)))
       (let ((vec (make-vector len))
             (types (map (lambda (x) (void-type)) proc-names))
             (consts (map (lambda (x) #t) proc-names)))
         (let ((env (extended-env-record proc-names types consts vec old-env)))
           (for-each
-           (lambda (pos ids body)
-             (vector-set! vec pos (closure ids body env)))
-           (iota len) idss bodies)
+           (lambda (pos param-types ids body)
+             (vector-set! vec pos (closure param-types ids body env)))
+           (iota len) param-types-list idss bodies)
           env)))))
 
 
@@ -418,9 +418,14 @@
       (proc-exp (id types ids body)
           (closure ids body env))
       (if-exp (test-exp true-exp false-exp)
-        (if (eval-expression test-exp env)
-            (eval-expression true-exp env)
-            (eval-expression false-exp env)))
+        (let ((cond-val (eval-expression test-exp env)))
+          (if (not (boolean? cond-val))
+              (eopl:error 'eval-expression
+                          "La condicion del if debe ser booleana, se recibio: ~s"
+                          cond-val)
+              (if cond-val
+                  (eval-expression true-exp env)
+                  (eval-expression false-exp env)))))
       (empty-exp () '())
       (list-exp (exps)
                 (map (lambda (e) (eval-expression e env)) exps))
@@ -430,6 +435,47 @@
                 (build-dict
                  (map (lambda (k) (eval-expression k env)) keys)
                  (map (lambda (v) (eval-expression v env)) vals)))
+      (switch-exp (id cases-exps results-exps default-exp)
+            (let ((val (apply-env env id)))
+              (let loop ((cases cases-exps) (results results-exps))
+                (if (null? cases)
+                    (eval-expression default-exp env)
+                    (if (equal? val (eval-expression (car cases) env))
+                        (eval-expression (car results) env)
+                        (loop (cdr cases) (cdr results)))))))
+      (while-exp (cond-exp body)
+           (let loop ()
+             (let ((cond-val (eval-expression cond-exp env)))
+               (if (not (boolean? cond-val))
+                   (eopl:error 'eval-expression
+                               "La condicion del while debe ser booleana, se recibio: ~s"
+                               cond-val)
+                   (if cond-val
+                       (begin
+                         (for-each (lambda (e) (eval-expression e env)) body)
+                         (loop))
+                       'nulo)))))
+(for-exp (init-exp cond-exp update-exp body)
+         (let ((loop-env
+                (cases expression init-exp
+                  (var-mut (type id exp)
+                           (eval-declaration init-exp env))
+                  (var-inmut (type id exp)
+                             (eval-declaration init-exp env))
+                  (else
+                   (begin (eval-expression init-exp env) env)))))
+           (let loop ()
+             (let ((cond-val (eval-expression cond-exp loop-env)))
+               (if (not (boolean? cond-val))
+                   (eopl:error 'eval-expression
+                               "La condicion del for debe ser booleana, se recibio: ~s"
+                               cond-val)
+                   (if cond-val
+                       (begin
+                         (for-each (lambda (e) (eval-expression e loop-env)) body)
+                         (eval-expression update-exp loop-env)
+                         (loop))
+                       'nulo))))))
       (else
        (eopl:error 'eval-expression
                    "Expresion no definida: ~s" exp)))))
@@ -469,7 +515,7 @@
                        (eopl:error 'eval-decl "Tipo incompatible en la declaracion const de ~s: se esperaba ~s y se recibio ~s"
                                    id (type->symbol type) (value->type-symbol val)))))
       (proc-exp (id types ids body)
-                (extend-env-rec (list id) (list ids) (list body) env))
+          (extend-env-rec (list id) (list types) (list ids) (list body) env))
       (else
        (eopl:error 'eval-decl "Declaracion no valida: ~s" decl)))))
 
@@ -884,6 +930,7 @@
 ;Procedimientos
 (define-datatype procval procval?
   (closure
+   (param-types (list-of type-exp?))
    (ids (list-of symbol?))
    (body expression?)
    (env environment?)))
@@ -892,12 +939,24 @@
 (define apply-procedure
   (lambda (proc args)
     (cases procval proc
-      (closure (ids body env)
-               (let ((types (map (lambda (x) (void-type)) ids))
-                     (consts (map (lambda (x) #f) ids)))
-               (eval-expression body (extend-env ids types consts args env)))))))
-
-
+      (closure (param-types ids body env)
+               (if (not (= (length ids) (length args)))
+                   (eopl:error 'apply-procedure
+                               "Aridad incorrecta: se esperaban ~s argumentos, se recibieron ~s"
+                               (length ids) (length args))
+                   (let ((coerced (map coerce-value param-types args)))
+                     (for-each
+                      (lambda (t v id)
+                        (if (not (validate-type t v))
+                            (eopl:error 'apply-procedure
+                                        "Tipo incompatible en el parametro ~s: se esperaba ~s y se recibio ~s"
+                                        id (type->symbol t) (value->type-symbol v))
+                            'ok))
+                      param-types coerced ids)
+                     (eval-expression body
+                                      (extend-env ids param-types
+                                                  (map (lambda (x) #f) ids)
+                                                  coerced env))))))))
 ;******************************************************************************************
 ;Módulo SAT 
 
@@ -1372,6 +1431,102 @@
    PROGRAM {
      proc main() {
        return 1
+     }
+   }"))
+|#
+;Prueba 23: if-exp con condicion booleana. Retorna "mayor"
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int x = 15;
+   }
+   PROGRAM {
+     proc main() {
+       return if ((x > 10)) { \"mayor\" } else { \"menor\" }
+     }
+   }"))
+
+;Prueba 24: switch-exp evalua el caso correcto. Retorna "dos"
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int n = 2;
+   }
+   PROGRAM {
+     proc main() {
+       return switch n {
+         case 1: { \"uno\" }
+         case 2: { \"dos\" }
+         case 3: { \"tres\" }
+         default: { \"otro\" }
+       }
+     }
+   }"))
+
+;Prueba 25: while acumula suma de 1 a 10. Retorna 55
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int i = 1;
+     int suma = 0;
+   }
+   PROGRAM {
+     proc main() {
+       return BLOCK {
+         while ((i <= 10)) {
+           (suma -> (suma + i));
+           (i -> (i + 1));
+         };
+         suma;
+       }
+     }
+   }"))
+
+;Prueba 26: for con declaracion local acumula resultado. Retorna 10
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int resultado = 0;
+   }
+   PROGRAM {
+     proc main() {
+       return BLOCK {
+         for (int i = 0; (i < 5); (i -> (i + 1))) {
+           (resultado -> (resultado + 2));
+         };
+         resultado;
+       }
+     }
+   }"))
+
+;Prueba 27 Error esperado: condicion del if no es booleana
+;Retorna Error: "La condicion del if debe ser booleana"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int x = 5;
+   }
+   PROGRAM {
+     proc main() {
+       return if (x) { 1 } else { 2 }
+     }
+   }"))
+|#
+
+;Prueba 28 Error esperado: argumento incompatible en llamada a procedimiento
+;Retorna Error: "Tipo incompatible en el parametro n: se esperaba int y se recibio float"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     proc doble = lambda(int n) {
+       return (n * 2)
+     };
+   }
+   PROGRAM {
+     proc main() {
+       return doble(3.5)
      }
    }"))
 |#
