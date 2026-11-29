@@ -418,9 +418,14 @@
       (proc-exp (id types ids body)
           (closure ids body env))
       (if-exp (test-exp true-exp false-exp)
-        (if (eval-expression test-exp env)
-            (eval-expression true-exp env)
-            (eval-expression false-exp env)))
+        (let ((cond-val (eval-expression test-exp env)))
+          (if (not (boolean? cond-val))
+              (eopl:error 'eval-expression
+                          "La condicion del if debe ser booleana, se recibio: ~s"
+                          cond-val)
+              (if cond-val
+                  (eval-expression true-exp env)
+                  (eval-expression false-exp env)))))
       (empty-exp () '())
       (list-exp (exps)
                 (map (lambda (e) (eval-expression e env)) exps))
@@ -430,6 +435,14 @@
                 (build-dict
                  (map (lambda (k) (eval-expression k env)) keys)
                  (map (lambda (v) (eval-expression v env)) vals)))
+      (switch-exp (id cases-exps results-exps default-exp)
+            (let ((val (apply-env env id)))
+              (let loop ((cases cases-exps) (results results-exps))
+                (if (null? cases)
+                    (eval-expression default-exp env)
+                    (if (equal? val (eval-expression (car cases) env))
+                        (eval-expression (car results) env)
+                        (loop (cdr cases) (cdr results)))))))
       (else
        (eopl:error 'eval-expression
                    "Expresion no definida: ~s" exp)))))
