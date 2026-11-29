@@ -443,6 +443,39 @@
                     (if (equal? val (eval-expression (car cases) env))
                         (eval-expression (car results) env)
                         (loop (cdr cases) (cdr results)))))))
+      (while-exp (cond-exp body)
+           (let loop ()
+             (let ((cond-val (eval-expression cond-exp env)))
+               (if (not (boolean? cond-val))
+                   (eopl:error 'eval-expression
+                               "La condicion del while debe ser booleana, se recibio: ~s"
+                               cond-val)
+                   (if cond-val
+                       (begin
+                         (for-each (lambda (e) (eval-expression e env)) body)
+                         (loop))
+                       'nulo)))))
+(for-exp (init-exp cond-exp update-exp body)
+         (let ((loop-env
+                (cases expression init-exp
+                  (var-mut (type id exp)
+                           (eval-declaration init-exp env))
+                  (var-inmut (type id exp)
+                             (eval-declaration init-exp env))
+                  (else
+                   (begin (eval-expression init-exp env) env)))))
+           (let loop ()
+             (let ((cond-val (eval-expression cond-exp loop-env)))
+               (if (not (boolean? cond-val))
+                   (eopl:error 'eval-expression
+                               "La condicion del for debe ser booleana, se recibio: ~s"
+                               cond-val)
+                   (if cond-val
+                       (begin
+                         (for-each (lambda (e) (eval-expression e loop-env)) body)
+                         (eval-expression update-exp loop-env)
+                         (loop))
+                       'nulo))))))
       (else
        (eopl:error 'eval-expression
                    "Expresion no definida: ~s" exp)))))
