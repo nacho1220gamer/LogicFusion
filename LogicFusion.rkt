@@ -1434,3 +1434,99 @@
      }
    }"))
 |#
+;Prueba 23: if-exp con condicion booleana. Retorna "mayor"
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int x = 15;
+   }
+   PROGRAM {
+     proc main() {
+       return if ((x > 10)) { \"mayor\" } else { \"menor\" }
+     }
+   }"))
+
+;Prueba 24: switch-exp evalua el caso correcto. Retorna "dos"
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int n = 2;
+   }
+   PROGRAM {
+     proc main() {
+       return switch n {
+         case 1: { \"uno\" }
+         case 2: { \"dos\" }
+         case 3: { \"tres\" }
+         default: { \"otro\" }
+       }
+     }
+   }"))
+
+;Prueba 25: while acumula suma de 1 a 10. Retorna 55
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int i = 1;
+     int suma = 0;
+   }
+   PROGRAM {
+     proc main() {
+       return BLOCK {
+         while ((i <= 10)) {
+           (suma -> (suma + i));
+           (i -> (i + 1));
+         };
+         suma;
+       }
+     }
+   }"))
+
+;Prueba 26: for con declaracion local acumula resultado. Retorna 10
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int resultado = 0;
+   }
+   PROGRAM {
+     proc main() {
+       return BLOCK {
+         for (int i = 0; (i < 5); (i -> (i + 1))) {
+           (resultado -> (resultado + 2));
+         };
+         resultado;
+       }
+     }
+   }"))
+
+;Prueba 27 Error esperado: condicion del if no es booleana
+;Retorna Error: "La condicion del if debe ser booleana"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int x = 5;
+   }
+   PROGRAM {
+     proc main() {
+       return if (x) { 1 } else { 2 }
+     }
+   }"))
+|#
+
+;Prueba 28 Error esperado: argumento incompatible en llamada a procedimiento
+;Retorna Error: "Tipo incompatible en el parametro n: se esperaba int y se recibio float"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     proc doble = lambda(int n) {
+       return (n * 2)
+     };
+   }
+   PROGRAM {
+     proc main() {
+       return doble(3.5)
+     }
+   }"))
+|#
