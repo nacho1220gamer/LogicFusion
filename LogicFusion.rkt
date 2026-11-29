@@ -1277,3 +1277,101 @@
      }
    }"))
 |#
+
+;Prueba 17: instancia satisfactible del enunciado
+;Imprime: Resultado: (satisfactible (False True True True))
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 4 (
+       (1 or -2 or 3 or 4) and
+       (-2 or 3) and
+       (-1 or -2 or -3) and
+       (3 or 4) and
+       (2)
+     );
+   }
+   PROGRAM {
+     proc main() {
+       return print(\"Resultado: \", solve(x))
+     }
+   }"))
+
+;Prueba 18: instancia insatisfactible del enunciado
+;Imprime: Resultado: (insatisfactible ())
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 2 (
+       (1 or 2) and
+       (-1) and
+       (-2)
+     );
+   }
+   PROGRAM {
+     proc main() {
+       return print(\"Resultado: \", solve(x))
+     }
+   }"))
+
+;Prueba 19: 3-SAT satisfactible
+;Imprime: Resultado: (satisfactible (True True True))
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 3 (
+       (1 or 2 or 3) and
+       (-1 or -2 or 3) and
+       (-3 or 2 or 1)
+     );
+   }
+   PROGRAM {
+     proc main() {
+       return print(\"Resultado: \", solve(x))
+     }
+   }"))
+
+;Prueba 20 Error esperado: solve recibe algo que no es una instancia SAT
+;Retorna Error: "Espera exactamente una instancia SAT"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int n = 5;
+   }
+   PROGRAM {
+     proc main() {
+       return solve(n)
+     }
+   }"))
+|#
+
+;Prueba 21 Error esperado: un literal usa una variable fuera del rango declarado
+;Retorna Error: "Literal invalido 3: las variables van de 1 a 2"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     sat x = FNC 2 ((1 or 3));
+   }
+   PROGRAM {
+     proc main() {
+       return 1
+     }
+   }"))
+|#
+
+;Prueba 22 Error esperado: guardar una instancia SAT en una variable int
+;Retorna Error: "Tipo incompatible en la declaracion de n: se esperaba int y se recibio sat"
+#|
+(eval-program
+ (scan&parse
+  "GLOBALS {
+     int n = FNC 1 ((1));
+   }
+   PROGRAM {
+     proc main() {
+       return 1
+     }
+   }"))
+|#
