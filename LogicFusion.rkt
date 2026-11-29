@@ -316,6 +316,7 @@
       (text-exp (txt) (substring txt 1 (- (string-length txt) 1)))
       (true-exp () #t)
       (false-exp () #f)
+      (sat-exp (inst) (build-sat-formula inst))
      (primfun-exp (prim args)
                    (apply-fun-primitive prim args env))
       (var-exp (id v-prim)
@@ -887,6 +888,57 @@
                (let ((types (map (lambda (x) (void-type)) ids))
                      (consts (map (lambda (x) #f) ids)))
                (eval-expression body (extend-env ids types consts args env)))))))
+
+
+;******************************************************************************************
+;Módulo SAT 
+
+;Representación interna de una instancia SAT:
+; num-vars: cantidad de variables booleanas
+; clauses: lista de cláusulas, cada una es una lista de enteros donde positivo = variable y negativo = lo contraio
+
+(define-datatype sat-formula sat-formula?
+  (a-sat-formula
+   (num-vars integer?)
+   (clauses (list-of (list-of integer?)))))
+
+;Convierte un literal del arbol sintactico a un entero
+(define literal->int
+  (lambda (lit)
+    (cases sat-literal lit
+      (sat-or (n) n))))
+
+;Convierte una clausula del arbol sintactico a una lista de enteros
+(define clause->list
+  (lambda (clause)
+    (cases sat-closure clause
+      (sat-and (lit1 lits) (map literal->int (cons lit1 lits))))))
+
+;Revisa las condiciones del enunciado
+(define validate-sat
+  (lambda (n clauses)
+    (if (and (number? n) (exact? n) (integer? n) (> n 0))
+        'ok
+        (eopl:error 'sat "El numero de variables debe ser un entero positivo: ~s" n))
+    (for-each
+     (lambda (clause)
+       (for-each
+        (lambda (lit)
+          (if (and (exact? lit) (integer? lit) (not (= lit 0)) (<= (abs lit) n))
+              'ok
+              (eopl:error 'sat "Literal invalido ~s: las variables van de 1 a ~s" lit n)))
+        clause))
+     clauses)))
+
+;Construye la estructura interna a partir de la instancia leida por el parser
+(define build-sat-formula
+  (lambda (inst)
+    (cases sat-instance inst
+      (sat-fnc (n cl1 cls)
+               (let ((clauses (map clause->list (cons cl1 cls))))
+                 (validate-sat n clauses)
+                 (a-sat-formula n clauses))))))
+
 
 ;******************************************************************************************
 ;Pruebas
