@@ -51,7 +51,7 @@
 '((white-sp
    (whitespace) skip)
   (comment
-   ("%" (arbno (not #\newline))) skip)
+   ("#" (arbno (not #\newline))) skip)
   (identifier
    (letter (arbno (or letter digit "?" "_"))) symbol)
   (text
@@ -102,6 +102,9 @@
   (primitive (">=") greater-eq-prim)
   (primitive ("<=") less-eq-prim)
   (primitive ("->") assign-prim)
+  (primitive ("%") mod-prim)
+  (primitive ("and") and-prim)
+  (primitive ("or") or-prim)
   (fun-primitive ("longitud") longitud-prim)
   (fun-primitive ("concatenar") concatenar-prim)
   (fun-primitive ("print") print-prim)
@@ -127,6 +130,7 @@
   (fun-primitive ("delete-val-vector") delete-val-vector-prim)
   (fun-primitive ("insert-val-vector") insert-val-vector-prim)
   (fun-primitive ("solve") solve-prim)
+  (fun-primitive ("not") not-prim)
   (type-exp ("int") int-type)
   (type-exp ("float") float-type)
   (type-exp ("string") string-type)
@@ -404,6 +408,18 @@
                                   (if (and (number? v1) (number? v2))
                                       (<= v1 v2)
                                       (eopl:error 'eval-expression "Operandos no numericos en <=")))
+                    (mod-prim ()
+                              (if (and (number? v1) (number? v2))
+                                  (calc-mod v1 v2)
+                                  (eopl:error 'eval-expression "Operandos no numericos en %")))
+                    (and-prim ()
+                              (if (and (boolean? v1) (boolean? v2))
+                                  (and v1 v2)
+                                  (eopl:error 'eval-expression "Operandos no booleanos en and")))
+                    (or-prim ()
+                             (if (and (boolean? v1) (boolean? v2))
+                                 (or v1 v2)
+                                 (eopl:error 'eval-expression "Operandos no booleanos en or")))
                     (else
                      (eopl:error 'eval-expression "Primitiva no reconocida")))))))
       (block-exp (exps)
@@ -484,7 +500,16 @@
   (lambda (rands env)
     (map (lambda (x) (eval-expression x env)) rands)))
 
-;Funciones auxiliares para evaluar declaraciones en GLOBALS y LOCALS
+;Funciones auxiliares para calcular módulo
+(define how-many-times-in
+  (lambda (x y)
+    (if (< x y)
+        0
+        (+ 1 (how-many-times-in (- x y) y)))))
+
+(define calc-mod
+  (lambda (x y)
+      (- x (* y (how-many-times-in x y)))))
 
 
 ;Evaluar declaraciones
@@ -921,8 +946,10 @@
                     (if (and (= (length args) 1) (sat-formula? (car args)))
                         (solve-sat (car args))
                         (eopl:error 'solve "Espera exactamente una instancia SAT")))
-        
-
+        (not-prim ()
+          (if (and (= (length args) 1) (boolean? (car args)))
+              (not (car args))
+              (eopl:error 'not "Espera exactamente un booleano")))
         (else
          (eopl:error 'apply-fun-primitive "Primitiva no definida: ~s" prim))
         ))))
@@ -1052,6 +1079,169 @@
                            (list 'insatisfactible '())))))))
 ;******************************************************************************************
 ;Pruebas
+
+;Pruebas de gramática
+
+;Prueba scan&parse 1: declaracion de variables, constantes y tipos compuestos
+(scan&parse
+ "GLOBALS {
+    int n = -9;
+    float prom = 4.25;
+    const int tope = 100;
+    string curso = \"FLP\";
+    bool pasa? = True;
+    const bool pierde? = False;
+    void aux = 0;
+    sat f1 = FNC 3 ((1 or -2 or 3) and (-1 or 2));
+    list<int> notas = '(3, 4, 5);
+    list<string> vacia = empty;
+    vector<float> pesos = [0.3, 0.3, 0.4];
+    dict<string, int> codigos = {\"ignacio\": 101, \"samuel\": 102};
+    list<vector<int>> matriz = '([1, 2], [3, 4]);
+  }
+  PROGRAM {
+    proc main() {
+      return n
+    }
+  }")
+
+;Prueba scan&parse 2: operadores aritmeticos, relacionales, logicos y asignacion
+(scan&parse
+ "GLOBALS {
+    int x = 12;
+    int y = 5;
+    bool ok = True;
+    bool err = False;
+  }
+  PROGRAM {
+    proc main() {
+      return BLOCK {
+        (x + y);
+        (x - y);
+        (x * y);
+        (x / y);
+        (x % y);
+        (x == y);
+        (x != y);
+        (x > y);
+        (x < y);
+        (x >= y);
+        (x <= y);
+        (ok and err);
+        (ok or err);
+        not(ok);
+        (x -> 26);
+      }
+    }
+  }")
+
+;Prueba scan&parse 3: procedimientos, llamadas y bloques LOCALS
+(scan&parse
+ "GLOBALS {
+    proc base = lambda() {
+      return 30
+    };
+    proc sumarConBono = lambda(int val, float bono, string msg) {
+      return LOCALS {
+        float total = (val + bono);
+      } {
+        print(msg, total);
+        total;
+      }
+    };
+  }
+  PROGRAM {
+    proc main() {
+      return BLOCK {
+        base();
+        sumarConBono(5, 2.5, \"Total: \");
+      }
+    }
+  }")
+
+;Prueba scan&parse 4: primitivas de cadenas y listas
+(scan&parse
+ "GLOBALS {
+    string saludo = \"Hola \";
+    string grupo = \"grupo\";
+    list<int> nums = '(10, 20, 30);
+    list<int> otra = make-list(5, empty);
+  }
+  PROGRAM {
+    proc main() {
+      return BLOCK {
+        longitud(saludo);
+        concatenar(saludo, grupo);
+        empty?(empty);
+        list?(nums);
+        head(nums);
+        tail(nums);
+        append(nums, otra);
+        ref-list(nums, 1);
+        length(nums);
+      }
+    }
+  }")
+
+;Prueba scan&parse 5: primitivas de vectores y diccionarios
+(scan&parse
+ "GLOBALS {
+    vector<int> v1 = make-vector(3, 0);
+    vector<int> v2 = [10, 20, 30];
+    dict<string, int> d1 = create-dict();
+    dict<string, int> d2 = {\"uno\": 1};
+  }
+  PROGRAM {
+    proc main() {
+      return BLOCK {
+        vector?(v1);
+        ref-vector(v2, 0);
+        set-vector(v2, 0, 99);
+        append-vector(v2, 40);
+        delete-val-vector(v2, 1);
+        insert-val-vector(v2, 1, 55);
+        dict?(d1);
+        ref-dict(d2, \"uno\");
+        set-dict(d1, \"dos\", 2);
+        keys(d2);
+        values(d2);
+      }
+    }
+  }")
+
+;Prueba scan&parse 6: if, switch, while, for y solve
+(scan&parse
+ "GLOBALS {
+    int i = 0;
+    sat formula = FNC 2 ((1 or 2) and (-1 or -2));
+  }
+  PROGRAM {
+    proc main() {
+      return BLOCK {
+        if ((i == 0)) {
+          (i -> 1)
+        } else {
+          (i -> 2)
+        };
+
+        switch i {
+          case 1: { \"uno\" }
+          case 2: { \"dos\" }
+          default: { \"otro\" }
+        };
+
+        while ((i < 3)) {
+          (i -> (i + 1));
+        };
+
+        for (int j = 0; (j < 2); (j -> (j + 1))) {
+          print(j);
+        };
+
+        solve(formula);
+      }
+    }
+  }")
 
 ;Prueba 1: Alcance lexico (GLOBALS -> LOCALS)
 ;x toma el valor local (99) y y toma el valor global (20). Retorna 99.
