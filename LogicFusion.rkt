@@ -1077,6 +1077,23 @@
                        (if result
                            (list 'satisfactible result)
                            (list 'insatisfactible '())))))))
+
+
+
+
+
+;Interpretador
+
+(define interpretador 
+  (sllgen:make-rep-loop  "-->"
+                         (lambda (pgm)(eval-program pgm))
+                         (sllgen:make-stream-parser
+                          scanner-spec-simple-interpreter
+                          grammar-simple-interpreter)))
+(interpretador)
+
+
+
 ;******************************************************************************************
 ;Pruebas
 
