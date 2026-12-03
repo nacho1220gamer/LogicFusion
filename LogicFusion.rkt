@@ -622,9 +622,9 @@
       (bool-type ()   'bool)
       (void-type ()   'void)
       (sat-type ()    'sat)
-      (list-type (t)  'list)
-      (vector-type (t) 'vector)
-      (dict-type (k v) 'dict))))
+      (list-type (t)   (list 'list (type->symbol t)))
+      (vector-type (t) (list 'vector (type->symbol t)))
+      (dict-type (k v) (list 'dict (type->symbol k) (type->symbol v))))))
 
 ;Nombre legible del tipo de un valor en ejecución (para mensajes de error)
 (define value->type-symbol
