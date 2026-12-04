@@ -1,46 +1,86 @@
 #lang eopl
-;******************************************************************************************
-;;;;; Interpretador para lenguaje con condicionales, ligadura local, procedimientos y 
-;;;;; procedimientos recursivos
 
-;; La definición BNF para las expresiones del lenguaje:
-;;
-;;  <program>       ::= GLOBALS {{<expression>}*(;)} PROGRAM { proc main() {return <expression>;}} 
-;;                      <a-program (globals body)>
-;;  <expression>    ::= <number>
-;;                      <lit-exp (datum)>
-;;                  ::= <text>
-;;                      <text-exp (txt)>
-;;                  ::= <identifier>
-;;                      <var-exp (id)>
-;;                  ::= <type-exp> <identifier> = <expression>
-;;                      <var-mut (type id exp)>
-;;                  ::= const <type-exp> <identifier> = <expression>
-;;                      <var-inmut (type id exp)>
-;;                  ::= (<expression> <primitive> <expression>)
-;;                      <primapp-exp (exp1 prim exp2)>
-;;                  ::= proc <identifier> = lambda({{type-exp} {identifier}}*(,)){return <expression>}
-;;                      <proc-exp (id types ids body)>
-;;                  ::= BLOCK {{expression}*(;)}
-;;                      <block-exp (body)>
-;;                  ::= LOCALS {{<expression>}*(;)} {{expression}*(;)}
-;;                      <locals-exp (exps body)
-;;                  ::= for (<expression>; <expression>; <expression>;){{expression}*(;)}
-;;                      <for-exp (exp1 exp2 exp3 body)>
-;;                  ::= while (<expression>) {{expression}*(;)}
-;;                      <while-exp (exp body)>
-;;                  ::= if (<expression>) {<expression>} else {<expression>}
-;;                      <if-exp (exp1 exp2 exp3)>
-;;                  ::= switch (<identifier>) {{case <expression>: {<expression}}* default: {<expression>}}
-;;                      <switch-exp (id exps1 exps2)>
-;;                  ::= <sat-instance>
-;;  <sat-instance>  ::= FNC <int> (<closure-sat> (and <closure-sat>)* )
-;;  <closure-sat>   ::= (<literal-sat> (or <literal-sat>)* )
-;;  <literal-sat>   ::= <int>
-;;  <primitive>     ::= + | - | * | / | == | ! = | > | < | >= | <= | ->
-;;  <type-exp>      ::= int | float | string | bool | void | sat 
-;;                      list <<type-exp>> | vector <<type-exp>> 
-;;                      dict <<type-exp>,<type-exp>>
+;; Ignacio Henao Henao 2438110
+;; Juan Fernando Marmolejo Valencia 2437661
+;; Samuel  Saldaña  Giraldo 2437631 
+;; Alejandro Cardona Arellano 2439107
+
+;; link: https://github.com/nacho1220gamer/LogicFusion.git
+
+;******************************************************************************************
+
+#|
+<program>       ::= GLOBALS { {<expression> ;}* } PROGRAM { proc main() { return <expression> } }
+                    <a-program (globals body)>
+
+<expression>    ::= <number>
+                    <lit-exp (datum)>
+                ::= <text>
+                    <text-exp (txt)>
+                ::= True
+                    <true-exp ()>
+                ::= False
+                    <false-exp ()>
+                ::= empty
+                    <empty-exp ()>
+                ::= ' ( {<expression>}*(,) )
+                    <list-exp (exps)>
+                ::= [ {<expression>}*(,) ]
+                    <vector-exp (exps)>
+                ::= { {<expression> : <expression>}*(,) }
+                    <dict-exp (keys vals)>
+                ::= <fun-primitive> ( {<expression>}*(,) )
+                    <primfun-exp (prim args)>
+                ::= <identifier> <var-prim>
+                    <var-exp (id v-prim)>
+                ::= <type-exp> <identifier> = <expression>
+                    <var-mut (type id exp)>
+                ::= const <type-exp> <identifier> = <expression>
+                    <var-inmut (type id exp)>
+                ::= ( <expression> <primitive> <expression> )
+                    <primapp-exp (exp1 prim exp2)>
+                ::= proc <identifier> = lambda ( {<type-exp> <identifier>}*(,) ) { return <expression> }
+                    <proc-exp (id types ids body)>
+                ::= BLOCK { {<expression> ;}* }
+                    <block-exp (exps)>
+                ::= LOCALS { {<expression> ;}* } { {<expression> ;}* }
+                    <locals-exp (decls exps)>
+                ::= for ( <expression> ; <expression> ; <expression> ) { {<expression> ;}* }
+                    <for-exp (init-exp cond-exp update-exp body)>
+                ::= while ( <expression> ) { {<expression> ;}* }
+                    <while-exp (cond-exp body)>
+                ::= if ( <expression> ) { <expression> } else { <expression> }
+                    <if-exp (test-exp true-exp false-exp)>
+                ::= switch <identifier> { {case <expression> : { <expression> }}* default : { <expression> } }
+                    <switch-exp (id cases-exps results-exps default-exp)>
+                ::= <sat-instance>
+                    <sat-exp (inst)>
+
+<sat-instance>  ::= FNC <number> ( <sat-closure> {and <sat-closure>}* )
+                    <sat-fnc (n cl1 cls)>
+<sat-closure>   ::= ( <sat-literal> {or <sat-literal>}* )
+                    <sat-and (lit1 lits)>
+<sat-literal>   ::= <number>
+                    <sat-or (n)>
+
+<primitive>     ::= + | - | * | / | == | != | > | < | >= | <= | -> | % | and | or
+
+<fun-primitive> ::= longitud | concatenar | print
+                ::= empty? | list? | make-list | head | tail | append | ref-list | length
+                ::= create-dict | dict? | ref-dict | set-dict | keys | values
+                ::= vector? | make-vector | ref-vector | set-vector | append-vector | delete-val-vector | insert-val-vector
+                ::= solve | not
+
+<type-exp>      ::= int | float | string | bool | void | sat
+                ::= list < <type-exp> >
+                ::= vector < <type-exp> >
+                ::= dict < <type-exp> , <type-exp> >
+
+<var-prim>      ::= <empty>
+                    <simple-var ()>
+                ::= ( {<expression>}*(,) )
+                    <app-exp (vals)>
+|#
 
 ;******************************************************************************************
 
@@ -509,7 +549,9 @@
 
 (define calc-mod
   (lambda (x y)
-      (- x (* y (how-many-times-in x y)))))
+    (if (<= y 0)
+        (eopl:error 'eval-expression "El divisor en % debe ser mayor que cero")
+        (- x (* y (how-many-times-in x y))))))
 
 
 ;Evaluar declaraciones
@@ -1090,8 +1132,8 @@
                          (sllgen:make-stream-parser
                           scanner-spec-simple-interpreter
                           grammar-simple-interpreter)))
-(interpretador)
 
+(interpretador)
 
 
 ;******************************************************************************************
